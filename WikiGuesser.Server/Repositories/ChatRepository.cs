@@ -23,7 +23,7 @@ public class ChatRepository : IChatRepository
             {
                 ChatId = Guid.NewGuid(),
                 ChatName = chatName,
-                CreatedAt = DateTime.Now,
+                CreatedAt = DateTime.UtcNow,
                 Messages = new List<Message>()
             };
             

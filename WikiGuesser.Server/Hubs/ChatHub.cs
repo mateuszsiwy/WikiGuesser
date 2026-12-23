@@ -76,7 +76,7 @@ public class ChatHub : Hub
                 ChatId = chat.ChatId,
                 SenderId = sender.Id,
                 MessageText = message,
-                CreatedAt = DateTime.Now
+                CreatedAt = DateTime.UtcNow
             };
             
             await _chatService.saveMessage(newMessage);

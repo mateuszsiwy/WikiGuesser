@@ -25,9 +25,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHttpClient();
 builder.Services.AddDbContext<WikiGuesserDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"),
-        // A free Azure SQL database pauses when idle and refuses connections while it wakes up
-        sql => sql.EnableRetryOnFailure(10, TimeSpan.FromSeconds(15), null)));
+    DatabaseSetup.Configure(options, builder.Configuration.GetConnectionString("DefaultConnection")));
 
 builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
         options.User.AllowedUserNameCharacters += " ąćęłńóśźżĄĆĘŁŃÓŚŹŻ")
@@ -138,7 +136,7 @@ using (var scope = app.Services.CreateScope())
     }
     else
     {
-        // Never creates the database itself: on Azure that could be a paid one
+        // Hosted databases already exist, only the tables may be missing
         var creator = database.GetService<IRelationalDatabaseCreator>();
         if (!creator.HasTables()) creator.CreateTables();
     }
