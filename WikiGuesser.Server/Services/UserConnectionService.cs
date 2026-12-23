@@ -1,51 +1,32 @@
-﻿    using System.Collections.Concurrent;
-    using System.Security.Claims;
-    
-    namespace WikiGuesser.Server.Services;
-    
-    public class UserConnectionService
+namespace WikiGuesser.Server.Services;
+
+// Tracks open connections per user; one user may have several tabs
+public class UserConnectionService
+{
+    private readonly Dictionary<string, HashSet<string>> _connections = new();
+
+    public void AddConnection(string username, string connectionId)
     {
-        private readonly ConcurrentDictionary<string, string> _userConnections = new ConcurrentDictionary<string, string>();
-        
-        public void AddConnection(string username, string connectionId)
+        lock (_connections)
         {
-            if (!string.IsNullOrEmpty(username))
-            {
-                _userConnections[username] = connectionId;
-            }
-        }
-    
-        public void RemoveConnection(string username)
-        {
-            if(!string.IsNullOrEmpty(username))
-            {
-                _userConnections.TryRemove(username, out _);
-            }
-        }
-    
-        public string GetClaimValue(ClaimsPrincipal user, string claimType)
-        {
-            if (user == null)
-            {
-                throw new ArgumentNullException(nameof(user), "User is null");
-            }
-        
-            if (!user.Identity.IsAuthenticated)
-            {
-                Console.WriteLine("User is not authenticated");
-                return null;
-            }
-        
-            var claim = user.Claims.FirstOrDefault(c => c.Type == claimType);
-            
-            if (claim == null || string.IsNullOrEmpty(claim.Value))
-            {
-                var availableClaims = string.Join(", ", user.Claims.Select(c => $"{c.Type}: {c.Value}"));
-                Console.WriteLine($"Available claims: {availableClaims}");
-                Console.WriteLine($"Could not find claim: {claimType}");
-                return null;
-            }
-        
-            return claim.Value;
+            if (!_connections.TryGetValue(username, out var ids)) _connections[username] = ids = new HashSet<string>();
+            ids.Add(connectionId);
         }
     }
+
+    // Returns true when this was the user's last connection
+    public bool RemoveConnection(string username, string connectionId)
+    {
+        lock (_connections)
+        {
+            if (!_connections.TryGetValue(username, out var ids)) return false;
+            ids.Remove(connectionId);
+            return ids.Count == 0 && _connections.Remove(username);
+        }
+    }
+
+    public bool IsConnected(string username)
+    {
+        lock (_connections) return _connections.ContainsKey(username);
+    }
+}

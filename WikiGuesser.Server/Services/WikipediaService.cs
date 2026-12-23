@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using WikiGuesser.Server.Interfaces.Repositories;
@@ -24,7 +25,7 @@ public class WikipediaService : IWikipediaService
 
     public async Task<string> GetArticle(string title)
     {
-        var url = $"https://en.wikipedia.org/api/rest_v1/page/html/{title}";
+        var url = $"https://en.wikipedia.org/api/rest_v1/page/html/{Uri.EscapeDataString(title)}";
 
         try
         {
@@ -42,6 +43,12 @@ public class WikipediaService : IWikipediaService
     }
 
     public async Task<string> GetRandomCity()
+    {
+        await EnsureCitiesAsync();
+        return await _wikipediaRepository.GetRandomCityAsync();
+    }
+
+    private async Task EnsureCitiesAsync()
     {
         var countryCodes = new List<string>
         {
@@ -82,8 +89,6 @@ public class WikipediaService : IWikipediaService
                     }
                 }
             }
-
-        return await _wikipediaRepository.GetRandomCityAsync();
     }
 
     public async Task<List<string>> GetRandomCitiesFromCountry(string country)
@@ -115,7 +120,7 @@ public class WikipediaService : IWikipediaService
 
     public async Task<Location> GetLocation(string city)
     {
-        var url = $"http://api.geonames.org/searchJSON?q={city}&maxRows=1&username=msiwy";
+        var url = $"http://api.geonames.org/searchJSON?q={Uri.EscapeDataString(city)}&maxRows=1&username=msiwy";
 
         try
         {
@@ -148,7 +153,7 @@ public class WikipediaService : IWikipediaService
 
     public async Task<string> GetCityDescription(string city)
     {
-        var url = $"https://en.wikipedia.org/api/rest_v1/page/summary/{city}";
+        var url = $"https://en.wikipedia.org/api/rest_v1/page/summary/{Uri.EscapeDataString(city)}";
 
         try
         {
@@ -175,7 +180,7 @@ public class WikipediaService : IWikipediaService
 
     public async Task<WeatherData> GetWeather(string city)
     {
-        var url = $"http://api.weatherapi.com/v1/current.json?key=214f2be23ac3438b9c7151949240512&q={city}&aqi=no";
+        var url = $"http://api.weatherapi.com/v1/current.json?key=214f2be23ac3438b9c7151949240512&q={Uri.EscapeDataString(city)}&aqi=no";
 
         try
         {
@@ -189,7 +194,7 @@ public class WikipediaService : IWikipediaService
                 {
                     Current = new Current
                     {
-                        TempC = jsonObject["current"]["temp_c"].ToString()
+                        TempC = jsonObject["current"]["temp_c"].Value<double>().ToString(CultureInfo.InvariantCulture)
                     },
                     Location = new WeatherLocation
                     {
@@ -211,131 +216,184 @@ public class WikipediaService : IWikipediaService
 
     public async Task<WikipediaArticle> GetRandomArticleAsync()
     {
+        var article = await _wikipediaRepository.GetRandomCachedArticleAsync();
+        for (var attempt = 0; article == null && attempt < 3; attempt++)
+        {
+            await CacheBatchAsync();
+            article = await _wikipediaRepository.GetRandomCachedArticleAsync();
+        }
+        if (article == null) throw new Exception("No articles available");
+
+        WeatherData? weather = null;
         try
         {
-            var cachedArticle = await _wikipediaRepository.GetRandomCachedArticleAsync();
-
-            if (cachedArticle != null)
-            {
-                var weatherData = await GetWeather(cachedArticle.ArticleName);
-
-                return new WikipediaArticle
-                {
-                    ArticleName = cachedArticle.ArticleName,
-                    Summary = cachedArticle.Description,
-                    Location = new Location
-                    {
-                        Latitude = cachedArticle.Latitude,
-                        Longitude = cachedArticle.Longitude,
-                        CountryName = cachedArticle.CountryName
-                    },
-                    Weather = weatherData.Current.TempC,
-                    Timezone = weatherData.Location.LocalTime
-                };
-            }
-            return await FetchAndCacheArticleSingle();
+            weather = await GetWeather($"{article.Latitude},{article.Longitude}");
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _logger.LogError(ex, "Error getting random article data");
-            throw;
+            // Already logged; the game is playable without the weather
         }
-    }
-    
-    private async Task<WikipediaArticle> FetchAndCacheArticleSingle()
-    {
-        var cityName = await GetRandomCity();
-        var cityDesc = await GetCityDescription(cityName);
-
-        while (cityDesc.Contains("may refer to") ||
-               cityDesc.Contains("usually refers to") ||
-               cityDesc == "Strona nie została znaleziona." ||
-               cityDesc.Contains("may mean"))
-        {
-            cityName = await GetRandomCity();
-            cityDesc = await GetCityDescription(cityName);
-        }
-
-        var location = await GetLocation(cityName);
-        var weatherData = await GetWeather(cityName);
-
-        if (location?.CountryName != null) 
-            cityDesc = cityDesc.Replace(location.CountryName, "COUNTRY");
-
-        await _wikipediaRepository.AddArticleToCacheAsync(new CachedArticle
-        {
-            ArticleName = cityName,
-            Description = cityDesc,
-            Latitude = location.Latitude,
-            Longitude = location.Longitude,
-            CountryName = location.CountryName
-        });
 
         return new WikipediaArticle
         {
-            ArticleName = cityName,
-            Summary = cityDesc,
-            Location = location,
-            Weather = weatherData.Current.TempC,
-            Timezone = weatherData.Location.LocalTime
+            ArticleName = article.ArticleName,
+            Summary = article.Description,
+            Location = new Location
+            {
+                Latitude = article.Latitude,
+                Longitude = article.Longitude,
+                CountryName = article.CountryName
+            },
+            Weather = weather?.Current.TempC,
+            Timezone = weather?.Location.LocalTime
         };
+    }
+
+    private const int BatchSize = 20; // Wikipedia's limit for extracts in one request
+    private static readonly SemaphoreSlim CacheLock = new(1, 1);
+
+    // Text and coordinates come from the same article, so they always describe the same place
+    private async Task CacheBatchAsync()
+    {
+        await CacheLock.WaitAsync();
+        try
+        {
+            await EnsureCitiesAsync();
+            var names = await _wikipediaRepository.GetRandomCitiesAsync(BatchSize);
+            var cached = await _wikipediaRepository.GetCachedArticleNamesAsync();
+            var json = JObject.Parse(await _httpClient.GetStringAsync(
+                "https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1" +
+                "&prop=extracts|coordinates|pageprops&exintro=1&exlimit=max&colimit=max&coprop=type" +
+                $"&ppprop=disambiguation&titles={Uri.EscapeDataString(string.Join('|', names))}"));
+
+            foreach (var page in json["query"]?["pages"] ?? new JArray())
+            {
+                var coordinates = page["coordinates"]?.FirstOrDefault();
+                var type = coordinates?["type"]?.ToString() ?? "";
+                var summary = FirstParagraph(page["extract"]?.ToString() ?? "");
+                if (coordinates == null || summary == null || page["pageprops"]?["disambiguation"] != null ||
+                    !(type == "" || type.StartsWith("city") || type.StartsWith("adm"))) continue;
+
+                // "Forest, Belgium" and "Union (town)" would give the answer away
+                var name = Regex.Replace(page["title"]!.ToString(), @"\s*(,|\().*$", "");
+                var latitude = coordinates["lat"]!.Value<double>().ToString(CultureInfo.InvariantCulture);
+                var longitude = coordinates["lon"]!.Value<double>().ToString(CultureInfo.InvariantCulture);
+                if (!cached.Add(name)) continue;
+
+                var country = await GetCountryName(latitude, longitude);
+                if (country == null || country == name) continue;
+
+                await _wikipediaRepository.AddArticleToCacheAsync(new CachedArticle
+                {
+                    ArticleName = name,
+                    // Also hides words made from the name, such as "Haitian"
+                    Description = Regex.Replace(summary, $@"\b{Regex.Escape(country)}\w*", "COUNTRY"),
+                    Latitude = latitude,
+                    Longitude = longitude,
+                    CountryName = country
+                });
+            }
+        }
+        finally
+        {
+            CacheLock.Release();
+        }
+    }
+
+    private static string? FirstParagraph(string html)
+    {
+        return Regex.Matches(html, @"<p\b[^>]*>(.*?)</p>", RegexOptions.Singleline)
+            .Select(m => CleanText(m.Groups[1].Value))
+            .Where(text => text.Length >= 100)
+            .Select(text => $"<p>{text}</p>")
+            .FirstOrDefault();
+    }
+
+    // Extracts come with leftovers of removed audio and pronunciation templates, such as "( ; )"
+    private static string CleanText(string html)
+    {
+        var text = Regex.Replace(html, @"<(?!/?(b|i)\b)[^>]*>", "");
+        text = Regex.Replace(text, @"<(/?[bi])\b[^>]*>", "<$1>");
+        text = Regex.Replace(text, @"<i>\s*</i>", "");
+        text = Regex.Replace(text, @"\(\s*[;,:]\s*", "(");
+        text = Regex.Replace(text, @"\s*\(\s*\)", "");
+        text = Regex.Replace(text, @"\(\s+", "(");
+        text = Regex.Replace(text, @"\s+([,;.)])", "$1");
+        return Regex.Replace(text, @"\s+", " ").Trim();
+    }
+
+    private async Task<string?> GetCountryName(string latitude, string longitude)
+    {
+        var json = JObject.Parse(await _httpClient.GetStringAsync(
+            $"http://api.geonames.org/countryCodeJSON?lat={latitude}&lng={longitude}&radius=20&username=msiwy"));
+        return json["countryName"]?.ToString();
     }
 
     public async Task PopulateCacheAsync(int count = 500, CancellationToken cancellationToken = default)
     {
-        for (var i = await _wikipediaRepository.CountCachedArticlesAsync(); i < count; i++)
+        // The city list may be too small to ever reach the target, hence the limit on attempts
+        for (var attempt = 0; attempt < 100; attempt++)
         {
+            var cached = await _wikipediaRepository.CountCachedArticlesAsync();
+            if (cached >= count) return;
+            _logger.LogInformation("Article cache: {Cached}/{Count}", cached, count);
+
             try
             {
-                await FetchAndCacheArticleSingle();
-                _logger.LogInformation($"Cached article {i+1}/{count}");
+                await CacheBatchAsync();
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, $"Failed to cache article {i+1}/{count}");
+                _logger.LogError(ex, "Failed to cache a batch of articles");
             }
 
             // Stay well below the Wikimedia and GeoNames rate limits
-            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+            await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
         }
     }
-    
+
+    private static readonly ConcurrentDictionary<string, DailyCityData> DailyCache = new();
+
     public async Task<DailyCityData> GetDailyCityData(string city)
     {
-        try {
-            var location = await GetLocation(city);
-            var description = await GetCityDescription(city);
-            var weatherData = await GetWeather(city);
-            
-            var population = await GetPopulationData(city);
-            var landmarks = await GetCityLandmarks(city);
-            var history = Regex.Replace(await GetCityDescription(city), city, "COUNTRY", RegexOptions.IgnoreCase);
-            var economy = await GetCityEconomy(city);
-            var photos = await GetCityPhotos(city);
-            
-            return new DailyCityData {
-                
+        var today = DateTime.UtcNow.Date;
+        if (DailyCache.TryGetValue(city, out var known) && known.Date == today) return known;
+
+        try
+        {
+            var summary = JObject.Parse(await _httpClient.GetStringAsync(
+                $"https://en.wikipedia.org/api/rest_v1/page/summary/{Uri.EscapeDataString(city)}"));
+            var description = summary["extract_html"]?.ToString() ?? "";
+            var image = summary["thumbnail"]?["source"]?.ToString();
+
+            var data = new DailyCityData
+            {
                 CityName = city,
                 Description = description,
-                Location = location,
-                Weather = weatherData,
-                Population = population,
-                Landmarks = landmarks,
-                History = history,
-                Economy = economy,
-                Photos = photos,
-                Date = DateTime.UtcNow.Date
+                Location = await GetLocation(city),
+                Weather = await GetWeather(city),
+                Population = await GetPopulationData(city),
+                Landmarks = (await GetCityLandmarks(city)).Select(l => HideName(l, city)).ToList(),
+                History = HideName(description, city),
+                Photos = image == null ? new List<string>() : new List<string> { image },
+                Date = today
             };
+            if (LargeCities.Contains(city)) DailyCache[city] = data;
+            return data;
         }
-        catch (Exception ex) {
+        catch (Exception ex)
+        {
             _logger.LogError(ex, "Error fetching daily city data for {CityName}", city);
             throw;
         }
     }
-    
+
+    private static string HideName(string text, string city) =>
+        Regex.Replace(text, Regex.Escape(city), "CITY", RegexOptions.IgnoreCase);
+
     private async Task<string> GetPopulationData(string city)
     {
-        var url = $"http://api.geonames.org/searchJSON?q={city}&maxRows=1&username=msiwy&style=full";
+        var url = $"http://api.geonames.org/searchJSON?q={Uri.EscapeDataString(city)}&maxRows=1&username=msiwy&style=full";
         var response = await _httpClient.GetAsync(url);
         if (response.IsSuccessStatusCode) {
             var content = await response.Content.ReadAsStringAsync();
@@ -347,7 +405,7 @@ public class WikipediaService : IWikipediaService
     
     private async Task<List<string>> GetCityLandmarks(string city)
     {
-        var url = $"https://en.wikipedia.org/w/api.php?action=query&prop=links&titles={city}&pllimit=50&format=json";
+        var url = $"https://en.wikipedia.org/w/api.php?action=query&prop=links&titles={Uri.EscapeDataString(city)}&redirects=1&plnamespace=0&pllimit=500&format=json";
         var response = await _httpClient.GetAsync(url);
         
         if (response.IsSuccessStatusCode) {
@@ -368,58 +426,6 @@ public class WikipediaService : IWikipediaService
             return landmarks.Take(5).ToList();
         }
         return new List<string>() { "No landmarks found" };
-    }
-    
-    private async Task<string> GetCityHistory(string city)
-    {
-        var url = $"https://en.wikipedia.org/w/api.php?action=parse&page={city}&prop=text&section=1&format=json";
-        var response = await _httpClient.GetAsync(url);
-        
-        if (response.IsSuccessStatusCode) {
-            var content = await response.Content.ReadAsStringAsync();
-            var json = JObject.Parse(content);
-            if (json["parse"] != null && json["parse"]["text"] != null) {
-                var htmlContent = json["parse"]["text"]["*"].ToString();
-                return htmlContent;
-            }
-        }
-        return "Historical information unavailable";
-    }
-    
-    private async Task<string> GetCityEconomy(string city)
-    {
-        var url = $"https://en.wikipedia.org/w/api.php?action=parse&page={city}&prop=text&section=2&format=json";
-        var response = await _httpClient.GetAsync(url);
-        
-        if (response.IsSuccessStatusCode) {
-            var content = await response.Content.ReadAsStringAsync();
-            var json = JObject.Parse(content);
-            if (json["parse"] != null && json["parse"]["text"] != null) {
-                return json["parse"]["text"]["*"].ToString();
-            }
-        }
-        return "Economic information unavailable";
-    }
-    
-    private async Task<List<string>> GetCityPhotos(string city)
-    {
-        var url = $"https://commons.wikimedia.org/w/api.php?action=query&list=search&srsearch={city} city&srnamespace=6&format=json";
-        var response = await _httpClient.GetAsync(url);
-        
-        if (response.IsSuccessStatusCode) {
-            var content = await response.Content.ReadAsStringAsync();
-            var json = JObject.Parse(content);
-            var photos = new List<string>();
-            
-            if (json["query"] != null && json["query"]["search"] != null) {
-                foreach (var item in json["query"]["search"]) {
-                    photos.Add(item["title"].ToString().Replace("File:", ""));
-                    if (photos.Count >= 3) break;
-                }
-            }
-            return photos;
-        }
-        return new List<string>();
     }
     
     private static readonly List<string> LargeCities = new List<string>

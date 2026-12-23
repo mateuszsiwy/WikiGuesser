@@ -19,6 +19,8 @@ public class ArticleCacheWarmupService : BackgroundService
         try
         {
             using var scope = _scopeFactory.CreateScope();
+            // Games live in memory, so lobbies from before a restart are dead
+            await scope.ServiceProvider.GetRequiredService<ILobbyService>().CloseAllLobbies();
             var wikipediaService = scope.ServiceProvider.GetRequiredService<IWikipediaService>();
             await wikipediaService.PopulateCacheAsync(cancellationToken: stoppingToken);
         }

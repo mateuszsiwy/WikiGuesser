@@ -25,7 +25,8 @@ builder.Services.AddHttpClient();
 builder.Services.AddDbContext<WikiGuesserDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-builder.Services.AddIdentity<IdentityUser, IdentityRole>()
+builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
+        options.User.AllowedUserNameCharacters += " ąćęłńóśźżĄĆĘŁŃÓŚŹŻ")
     .AddEntityFrameworkStores<WikiGuesserDbContext>()
     .AddDefaultTokenProviders();
 
@@ -110,7 +111,8 @@ builder.Services.AddHttpClient<IWikipediaService, WikipediaService>(client =>
 builder.Services.AddTransient<WikimediaRetryHandler>();
 builder.Services.AddHostedService<ArticleCacheWarmupService>();
 builder.Services.AddTransient<IWikipediaRepository, WikipediaRepository>();
-builder.Services.AddSingleton(new UserConnectionService());
+builder.Services.AddSingleton<UserConnectionService>();
+builder.Services.AddSingleton<GameSessionService>();
 builder.Services.AddSignalR();
 
 /*

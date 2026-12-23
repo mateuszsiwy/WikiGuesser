@@ -1,69 +1,32 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, {useEffect, useState} from 'react';
 import createSignalRConnection from '../services/signalRService';
+import {useSession} from '../session';
+import ChatPanel from './ChatPanel';
+import GuestForm from './GuestForm';
+import Page from './Page';
 
-const ChatComponent = () => {
+function ChatComponent() {
+    const {username} = useSession();
     const [connection, setConnection] = useState(null);
     const [messages, setMessages] = useState([]);
-    const [message, setMessage] = useState('');
 
     useEffect(() => {
-        const token = localStorage.getItem("token");
-
-        if (!token) {
-            console.error("Brak tokena, Użytkownik musi się zalogować.");
-            return;
-        }
-
-        const newConnection = createSignalRConnection(token);
-
-        newConnection.start()
-            .then(() => {
-                console.log(" Połączono z SignalR!");
-
-                newConnection.on("ReceiveMessage", (user, message) => {
-                    setMessages((prevMessages) => [...prevMessages, { user, message }]);
-                });
-            })
-            .catch((err) => console.error(" Błąd połączenia: ", err));
-
-        setConnection(newConnection);
-
+        if (!username) return;
+        const hub = createSignalRConnection('chatHub', localStorage.getItem('token'));
+        hub.on('ReceiveMessage', (from, message) => setMessages(list => [...list, {username: from, message}]));
+        hub.start().then(() => setConnection(hub)).catch(err => console.error('Chat connection failed:', err));
         return () => {
-            if (newConnection) {
-                newConnection.stop();
-            }
+            hub.stop();
         };
-    }, []);
+    }, [username]);
 
-
-    const sendMessage = async () => {
-        if (connection) {
-            try {
-                await connection.invoke('SendMessageToChat', "Global", message);
-                setMessage('');
-            } catch (err) {
-                console.error('Error sending message: ', err);
-            }
-        }
-    };
-
+    if (!username) return <Page className="centered"><GuestForm/></Page>;
     return (
-        <div>
-            <div>
-                {messages.map((msg, index) => (
-                    <div key={index}>
-                        <strong>{msg.user}</strong>: {msg.message}
-                    </div>
-                ))}
-            </div>
-            <input
-                type="text"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-            />
-            <button onClick={sendMessage}>Send</button>
-        </div>
+        <Page className="column">
+            <ChatPanel messages={messages}
+                       onSend={(text) => connection?.invoke('SendMessageToChat', 'Global', text)}/>
+        </Page>
     );
-};
+}
 
 export default ChatComponent;

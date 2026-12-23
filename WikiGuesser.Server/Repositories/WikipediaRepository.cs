@@ -47,7 +47,7 @@ public class WikipediaRepository : IWikipediaRepository
         var random = new Random();
         var skip = random.Next(0, count);
         
-        return await _context.CachedArticles.Skip(skip).FirstOrDefaultAsync();
+        return await _context.CachedArticles.OrderBy(a => a.Id).Skip(skip).FirstOrDefaultAsync();
     }
     
     public async Task AddArticleToCacheAsync(CachedArticle article)
@@ -62,6 +62,16 @@ public class WikipediaRepository : IWikipediaRepository
         return await _context.CachedArticles.CountAsync();
     }
     
+    public Task<List<string>> GetRandomCitiesAsync(int count)
+    {
+        return _context.Cities.OrderBy(_ => Guid.NewGuid()).Select(c => c.Name).Take(count).ToListAsync();
+    }
+
+    public async Task<HashSet<string>> GetCachedArticleNamesAsync()
+    {
+        return (await _context.CachedArticles.Select(a => a.ArticleName).ToListAsync()).ToHashSet();
+    }
+
     public async Task<List<City>> GetAllCitiesAsync()
     {
         return await _context.Cities.ToListAsync();

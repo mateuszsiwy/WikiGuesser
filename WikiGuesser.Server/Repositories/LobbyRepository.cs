@@ -1,6 +1,5 @@
-﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using WikiGuesser.Server.Hubs;
 using WikiGuesser.Server.Interfaces.Repositories;
 using WikiGuesser.Server.Models;
 
@@ -15,50 +14,31 @@ public class LobbyRepository : ILobbyRepository
         _context = context;
     }
 
-    public async Task<List<Lobby>> GetLobbiesAsync()
-    {
-        return await _context.Lobbies
-            .Include(l => l.Players)
+    private IQueryable<Lobby> LobbiesWithPlayers =>
+        _context.Lobbies.Include(l => l.Players).ThenInclude(p => p.User);
+
+    public Task<List<Lobby>> GetLobbiesAsync() =>
+        LobbiesWithPlayers.Where(l => l.IsActive).ToListAsync();
+
+    public Task<List<Lobby>> GetWaitingLobbiesOfUserAsync(string username) =>
+        LobbiesWithPlayers
+            .Where(l => l.IsActive && l.GameState == GameState.WaitingForPlayers &&
+                        l.Players.Any(p => p.User.UserName == username))
             .ToListAsync();
-    }
 
-    public async Task<Lobby> GetLobbyAsync(Guid id)
-    {
-        return await _context.Lobbies
-            .Include(l => l.Players)
-            .FirstOrDefaultAsync(l => l.LobbyId == id);
-    }
+    public Task<Lobby?> GetLobbyAsync(Guid id) =>
+        LobbiesWithPlayers.FirstOrDefaultAsync(l => l.LobbyId == id);
 
-    public async Task<Lobby> AddLobbyAsync(Lobby lobby)
+    public async Task AddLobbyAsync(Lobby lobby)
     {
-        await _context.Lobbies.AddAsync(lobby);
+        _context.Lobbies.Add(lobby);
         await _context.SaveChangesAsync();
-        return lobby;
     }
 
-    public async Task<Player> AddPlayerAsync(Player player)
+    public async Task AddPlayerAsync(Player player)
     {
-        await _context.Players.AddAsync(player);
+        _context.Players.Add(player);
         await _context.SaveChangesAsync();
-        return player;
-    }
-
-    public async Task<Lobby> UpdateLobbyAsync(Lobby lobby)
-    {
-        _context.Lobbies.Update(lobby);
-        await _context.SaveChangesAsync();
-        return lobby;
-    }
-
-    public async Task<Player> GetPlayerAsync(Guid playerId)
-    {
-        return await _context.Players.FindAsync(playerId);
-    }
-
-    public async Task<Player> GetPlayerByUserIdAsync(string userId)
-    {
-        return await _context.Players
-            .FirstOrDefaultAsync(p => p.UserId == userId);
     }
 
     public async Task RemovePlayerAsync(Player player)
@@ -67,15 +47,13 @@ public class LobbyRepository : ILobbyRepository
         await _context.SaveChangesAsync();
     }
 
-    public async Task<IdentityUser> GetUserAsync(string userId)
-    {
-        return await _context.Users.FindAsync(userId);
-    }
+    public Task<IdentityUser?> GetUserAsync(string username) =>
+        _context.Users.FirstOrDefaultAsync(u => u.UserName == username);
 
-    public async Task<Chat> AddChatAsync(Chat chat)
-    {
-        await _context.Chats.AddAsync(chat);
-        await _context.SaveChangesAsync();
-        return chat;
-    }
+    public Task CloseAllLobbiesAsync() =>
+        _context.Lobbies.Where(l => l.IsActive)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.IsActive, false));
+
+    // Saves only the changed columns, so players acting at the same time do not overwrite each other
+    public Task SaveChangesAsync() => _context.SaveChangesAsync();
 }

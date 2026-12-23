@@ -10,18 +10,16 @@ using System.Security.Claims;
             
 public class ChatHub : Hub
 {
-    private readonly UserConnectionService _userConnectionService;
     private readonly IChatService _chatService;
     private readonly IUserService _userService;
     
-    private string GetUsername() 
+    private string? GetUsername() 
     {
-        return _userConnectionService.GetClaimValue(Context.User, "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier");
+        return Context.User?.FindFirstValue(ClaimTypes.NameIdentifier);
     }
 
-    public ChatHub(UserConnectionService userConnectionService, IChatService chatService, IUserService userService)
+    public ChatHub(IChatService chatService, IUserService userService)
     {
-        _userConnectionService = userConnectionService;
         _chatService = chatService;
         _userService = userService;
     }
@@ -49,7 +47,6 @@ public class ChatHub : Hub
             return;
         }
 
-        _userConnectionService.AddConnection(username, Context.ConnectionId);
         await Groups.AddToGroupAsync(Context.ConnectionId, "Global");
         await base.OnConnectedAsync();
     }
@@ -60,7 +57,6 @@ public class ChatHub : Hub
                     var _username = GetUsername();
                     if (_username != null)
                     {
-                        _userConnectionService.RemoveConnection(_username);
                         await Groups.RemoveFromGroupAsync(Context.ConnectionId, "Global");
                     }
                     await base.OnDisconnectedAsync(exception);

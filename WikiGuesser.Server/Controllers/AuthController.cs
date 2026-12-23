@@ -33,7 +33,7 @@ namespace WikiGuesser.Server.Controllers
             var existingUser = await _userManager.FindByEmailAsync(register.Email);
             if (existingUser != null)
             {
-                return BadRequest(new[] { new { description = "Email is already in use" } });
+                return BadRequest(new { Errors = new[] { "This e-mail is already in use." } });
             }
             var user = new IdentityUser
             {
@@ -52,7 +52,39 @@ namespace WikiGuesser.Server.Controllers
             }
         }
 
-       
+        // Lets people play online without an account: a user with no e-mail and no password
+        [HttpPost("guest")]
+        public async Task<IActionResult> Guest(GuestDTO guest)
+        {
+            var name = guest.Username?.Trim();
+            if (string.IsNullOrEmpty(name)) name = "Guest";
+            if (name.Length > 20)
+            {
+                return BadRequest(new { Errors = new[] { "Nickname can have at most 20 characters." } });
+            }
+
+            var username = name;
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                if (name == "Guest" || await _userManager.FindByNameAsync(username) != null)
+                {
+                    username = $"{name}-{Random.Shared.Next(1000, 100000)}";
+                }
+
+                var user = new IdentityUser { UserName = username };
+                var result = await _userManager.CreateAsync(user);
+                if (result.Succeeded)
+                {
+                    return Ok(new { token = GenerateJwtToken(user), username });
+                }
+                if (result.Errors.All(e => e.Code != "DuplicateUserName"))
+                {
+                    return BadRequest(new { Errors = result.Errors.Select(e => e.Description) });
+                }
+            }
+
+            return Conflict(new { Errors = new[] { "This nickname is taken." } });
+        }
 
         [HttpPost("login")]
         public async Task<IActionResult> Login(LoginDTO login)
@@ -65,7 +97,7 @@ namespace WikiGuesser.Server.Controllers
             }
             else
             {
-                return Unauthorized("Bad credentials");
+                return Unauthorized(new { Errors = new[] { "Wrong e-mail or password." } });
             }
         }
 

@@ -1,267 +1,142 @@
-﻿import React, {useEffect, useState} from 'react';
-import './DailyChallenge.css';
-import InteractiveMap from './InteractiveMap';
+import React, {useEffect, useMemo, useState} from 'react';
+import {Link} from 'react-router-dom';
+import {api} from '../services/api';
+import {distanceKm, formatDistance, formatNumber, toLatLng} from '../utils/geo';
+import {redact} from './Article';
+import GameLayout, {Stat} from './GameLayout';
+import GuessMap from './GuessMap';
 
-function DailyChallenge({username}) {
-    const [city, setCity] = useState("");
-    const [position, setPosition] = useState(null);
-    const [location, setLocation] = useState(null);
-    const [currentHint, setCurrentHint] = useState(null);
-    const [hintLevel, setHintLevel] = useState(0);
-    const [guesses, setGuesses] = useState(0);
-    const [success, setSuccess] = useState(false);
-    const [gameOver, setGameOver] = useState(false);
-    const [loading, setLoading] = useState(true);
-    const [hintData, setHintData] = useState({});
-    const [distance, setDistance] = useState(null);
-    const [error, setError] = useState(null);
-    const [hasSubmitted, setHasSubmitted] = useState(false);
-    const [submittedDistance, setSubmittedDistance] = useState(null);
+const MAX_GUESSES = 7;
+const HINTS = 5;
+const WIN_KM = 50;
+const STORAGE_KEY = 'daily';
+const today = () => new Date().toISOString().slice(0, 10); // the city changes at midnight UTC
 
-    const MAX_GUESSES = 7;
+function restore() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (saved?.day === today()) return saved;
+    } catch {
+        // Start over when the saved game is unreadable
+    }
+    return {day: today(), guesses: [], hints: []};
+}
+
+function Hint({type, content}) {
+    switch (type) {
+        case 'Weather':
+            return <><h3>Weather</h3><p>{content.current?.tempC} °C, local time {content.location?.localTime?.split(' ')[1]}</p></>;
+        case 'Population':
+            return <><h3>Population</h3><p>{Number(content) ? formatNumber(content) : 'Unknown'}</p></>;
+        case 'Landmarks':
+            return <><h3>Notable places</h3>{content?.length
+                ? <ul>{content.map(name => <li key={name} dangerouslySetInnerHTML={{__html: redact(escapeHtml(name))}}/>)}</ul>
+                : <p>None found for this city.</p>}</>;
+        case 'History':
+            return <><h3>From the article</h3><div dangerouslySetInnerHTML={{__html: redact(content)}}/></>;
+        case 'ImageClue':
+            return <><h3>Photo</h3>{content ? <img src={content} alt="The mystery city"/> : <p>No photo for this city.</p>}</>;
+        default:
+            return null;
+    }
+}
+
+const escapeHtml = (text) => text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+function DailyChallenge() {
+    const [game, setGame] = useState(restore);
+    const [target, setTarget] = useState(null);
+    const [pin, setPin] = useState(null);
+    const [error, setError] = useState('');
+    const [hintError, setHintError] = useState('');
+    const [attempt, setAttempt] = useState(0); // changes to retry loading
+
+    const {guesses, hints} = game;
+    const lastGuess = guesses[guesses.length - 1];
+    const won = lastGuess != null && lastGuess.distance < WIN_KM;
+    const over = won || guesses.length >= MAX_GUESSES;
+
+    useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(game)), [game]);
 
     useEffect(() => {
-        fetchDailyCity();
-    }, []);
-
-    const fetchDailyCity = async () => {
-        try {
-            setLoading(true);
-            setError(null);
-            const API_URL = import.meta.env.VITE_API_URL;
-
-            const response = await fetch(`${API_URL}/api/wikipedia/daily`);
-
-            if (!response.ok) {
-                throw new Error(`Server responded with status: ${response.status}`);
-            }
-
-            const dailyCity = await response.text();
-            console.log(dailyCity);
-            if (!dailyCity || dailyCity.includes("Error")) {
-                throw new Error("Invalid city data received");
-            }
-
-            setCity(dailyCity);
-            const locationResponse = await fetch(`${API_URL}/api/wikipedia/location/${encodeURIComponent(dailyCity)}`);
-
-            if (!locationResponse.ok) {
-                throw new Error(`Failed to fetch location data: ${locationResponse.status}`);
-            }
-
-            const locationData = await locationResponse.json();
-
-            if (!locationData || !locationData.latitude || !locationData.longitude) {
-                throw new Error("Invalid location data received");
-            }
-
-            setLocation({
-                lat: locationData.latitude,
-                lng: locationData.longitude,
-                countryName: locationData.countryName || "Unknown"
-            });
-        } catch (error) {
-            console.error("Error fetching daily city:", error);
-            setError(`Failed to load daily challenge: ${error.message}`);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleGuess = async () => {
-        if (!position || !location) return;
-        setHasSubmitted(true);
-        const newGuessCount = guesses + 1;
-        setGuesses(newGuessCount);
-
-        const R = 6371; 
-        const dLat = (position.lat - location.lat) * Math.PI / 180;
-        const dLng = (position.lng - location.lng) * Math.PI / 180;
-        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos(location.lat * Math.PI / 180) * Math.cos(position.lat * Math.PI / 180) *
-            Math.sin(dLng / 2) * Math.sin(dLng / 2);
-        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        const distanceInKm = R * c;
-
-        setDistance(Math.round(distanceInKm));
-        setSubmittedDistance(Math.round(distanceInKm));
-
-        if (distanceInKm < 50) {
-            setSuccess(true);
-        } else {
-            if (newGuessCount >= MAX_GUESSES) {
-                setGameOver(true);
-                return;
-            }
-
-            const newHintLevel = hintLevel + 1;
-            setHintLevel(newHintLevel);
-
+        let cancelled = false;
+        (async () => {
             try {
-                const API_URL = import.meta.env.VITE_API_URL;
-
-                const response = await fetch(`${API_URL}/api/wikipedia/daily/${encodeURIComponent(city)}/hint/${newHintLevel}`);
-
-                if (!response.ok) {
-                    throw new Error(`Failed to fetch hint: ${response.status}`);
-                }
-
-                const hintResponse = await response.json();
-                console.log("Received hint:", hintResponse);
-                setCurrentHint(hintResponse);
-
-                const updatedHintData = {
-                    ...hintData
-                };
-                updatedHintData[hintResponse.type] = hintResponse.content;
-                setHintData(updatedHintData);
-            } catch (error) {
-                console.error("Error fetching hint:", error);
+                setError('');
+                const city = await api('wikipedia/daily');
+                const location = toLatLng(await api(`wikipedia/location/${encodeURIComponent(city)}`));
+                if (!cancelled) setTarget({city, ...location});
+            } catch (err) {
+                if (!cancelled) setError(err.message);
             }
-        }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [attempt]);
+
+    // One hint per miss
+    const wantedHints = over ? hints.length : Math.min(guesses.length, HINTS);
+    const city = target?.city;
+    useEffect(() => {
+        if (!city || hints.length >= wantedHints) return;
+        let cancelled = false;
+        setHintError('');
+        api(`wikipedia/daily/${encodeURIComponent(city)}/hint/${hints.length + 1}`)
+            .then(hint => !cancelled && setGame(g => ({...g, hints: [...g.hints, hint]})))
+            .catch(err => !cancelled && setHintError(err.message));
+        return () => {
+            cancelled = true;
+        };
+    }, [city, hints.length, wantedHints, attempt]);
+
+    const submit = () => {
+        const guess = {lat: pin.lat, lng: pin.lng, distance: distanceKm(pin, target)};
+        setGame(g => ({...g, guesses: [...g.guesses, guess]}));
+        setPin(null);
     };
 
-    if (loading) {
-        return <div className="daily-challenge loading">Loading today's challenge...</div>;
-    }
-
-    if (error) {
-        return (
-            <div className="daily-challenge error">
-                <h2>Oops! Something went wrong</h2>
-                <p>{error}</p>
-                <button onClick={fetchDailyCity} className="retry-button">
-                    Retry
-                </button>
-            </div>
-        );
-    }
-
-    const handleScoreUpdate = (newScore, newDistance) => {
-        setDistance(newDistance);
-    };
+    const others = useMemo(() => guesses.map((g, i) => ({...g, label: `${i + 1}`})), [guesses]);
+    const answer = useMemo(() => over && target ? target : null, [over, target]);
 
     return (
-        <div className="daily-challenge">
-            <h1>Daily Challenge</h1>
-            <div className="challenge-header">
-                <p>Today's challenge: Guess the mystery city!</p>
-                <p>Your guesses so far: {guesses} / {MAX_GUESSES}</p>
-            </div>
-
-            {!success && !gameOver ? (
-                <>
-                    <div className="hints-container">
-                        <h3>Hints Revealed:</h3>
-                        {hintLevel === 0 && (
-                            <p className="initial-hint">Make your first guess to reveal a hint!</p>
-                        )}
-
-                        {hasSubmitted && Object.keys(hintData).map((hintType) => {
-                            const hintContent = hintData[hintType];
-
-                            switch (hintType) {
-                                case 'Weather':
-                                    return (
-                                        <div className="hint" key={hintType}>
-                                            <h4>Weather:</h4>
-                                            <p>Current temperature: {hintContent.current?.tempC}°C</p>
-                                            <p>Local time: {hintContent.location?.localTime}</p>
-                                        </div>
-                                    );
-                                case 'Population':
-                                    return (
-                                        <div className="hint" key={hintType}>
-                                            <h4>Population:</h4>
-                                            <p>{hintContent} people</p>
-                                        </div>
-                                    );
-                                case 'Landmarks':
-                                    return (
-                                        <div className="hint" key={hintType}>
-                                            <h4>Notable Places:</h4>
-                                            <ul>
-                                                {Array.isArray(hintContent)
-                                                    ? hintContent.map((landmark, i) => (
-                                                        <li key={i}>{landmark}</li>
-                                                    ))
-                                                    : <li>Information not available</li>
-                                                }
-                                            </ul>
-                                        </div>
-                                    );
-                                case 'History':
-                                    return (
-                                        <div className="hint" key={hintType}>
-                                            <h4>Historical Background:</h4>
-                                            <div dangerouslySetInnerHTML={{__html: hintContent}}></div>
-                                        </div>
-                                    );
-                                case 'ImageClue':
-                                    return (
-                                        <div className="hint" key={hintType}>
-                                            <h4>Image Clue:</h4>
-                                            <img
-                                                src={`https://commons.wikimedia.org/wiki/Special:FilePath/${hintContent}?width=400`}
-                                                alt="City clue"
-                                                onError={(e) => {
-                                                    e.target.onerror = null;
-                                                    e.target.src = "https://via.placeholder.com/400x300?text=Image+Not+Available"
-                                                }}
-                                            />
-                                        </div>
-                                    );
-                                default:
-                                    return null;
-                            }
-                        })}
-
-                        {hasSubmitted && submittedDistance && (
-                            <div className="distance-feedback">
-                                <p>Your last guess was {submittedDistance}km away from the target.</p>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="map-container">
-                        <InteractiveMap
-                            position={position}
-                            setPosition={setPosition}
-                            submitted={false}
-                            location={location}
-                            onScoreUpdate={handleScoreUpdate}
-                        />
-                    </div>
-
-                    <button
-                        className="guess-button"
-                        onClick={handleGuess}
-                        disabled={!position}
-                    >
-                        Submit Guess
-                    </button>
-                </>
-            ) : success ? (
-                <div className="success-container">
-                    <h2>Congratulations!</h2>
-                    <p>You found {city} in {guesses} guesses!</p>
-                    <div className="city-info">
-                        
-                    </div>
-                    <p>Come back tomorrow for a new challenge!</p>
-                </div>
+        <GameLayout
+            stats={<>
+                <Stat label="Daily" value={game.day.slice(5).split('-').reverse().join('.')}/>
+                <Stat label="Guesses" value={`${guesses.length}/${MAX_GUESSES}`}/>
+            </>}
+            side={error ? (
+                <div className="notice"><p>{error}</p><button className="btn primary" onClick={() => setAttempt(n => n + 1)}>Try again</button></div>
             ) : (
-                <div className="game-over-container">
-                    <h2>Game Over</h2>
-                    <p>You've used all {MAX_GUESSES} guesses!</p>
-                    <p>The mystery city was <strong>{city}</strong>.</p>
-                    <div className="city-info">
-                        
-                    </div>
-                    <p>Better luck tomorrow!</p>
+                <div className="article">
+                    <h1>{!answer ? 'Mystery city' : won ? `Found it: ${city}` : `It was ${city}`}</h1>
+                    {answer && <p>{won
+                        ? `You found ${city}, ${target.countryName} in ${guesses.length} ${guesses.length === 1 ? 'guess' : 'guesses'}.`
+                        : `${city}, ${target.countryName} got away this time.`} A new city appears at midnight UTC.</p>}
+                    {guesses.length === 0 && <p>You know nothing yet. Make a first guess to unlock a hint.</p>}
+                    {[...hints].reverse().map(hint => <section className="hint" key={hint.type}><Hint {...hint}/></section>)}
+                    {hints.length < wantedHints && (hintError
+                        ? <p className="error">{hintError} <button className="link" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
+                        : <p>Unlocking a hint…</p>)}
+                    {guesses.length > 0 && (
+                        <ol className="guesses" aria-label="Your guesses">
+                            {guesses.map((g, i) => <li key={i}><b>{i + 1}</b> {formatDistance(g.distance)}</li>)}
+                        </ol>
+                    )}
                 </div>
             )}
-        </div>
+            map={<GuessMap guess={pin} onPick={target && !over ? setPin : undefined} others={others}
+                           answer={answer} answerLabel={answer && city}/>}
+            actions={over ? <>
+                <p>{won ? 'Well done.' : 'Out of guesses.'} Come back tomorrow.</p>
+                <Link className="btn primary" to="/play">Quick play</Link>
+            </> : <>
+                <p>{pin ? 'Click elsewhere to move your pin.'
+                    : lastGuess ? <>Your last guess was <strong>{formatDistance(lastGuess.distance)}</strong> off.</>
+                        : 'Click the map to place your pin.'}</p>
+                <button className="btn primary" onClick={submit} disabled={!pin || !target}>Submit guess</button>
+            </>}
+        />
     );
 }
 

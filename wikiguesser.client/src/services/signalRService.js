@@ -1,23 +1,12 @@
-﻿import {HubConnectionBuilder, LogLevel} from '@microsoft/signalr';
+import {HubConnectionBuilder, LogLevel} from '@microsoft/signalr';
 
-const createSignalRConnection = (token) => {
-    console.log("🔹 Token JWT przekazany do SignalR:", token);
-    const API_URL = import.meta.env.VITE_API_URL;
-
-    const connection = new HubConnectionBuilder()
-        .withUrl(`${API_URL}/chatHub`, {
-            accessTokenFactory: () => {
-                console.log("📡 Wysyłanie tokena JWT do SignalR...");
-                return token;
-            },
+const createSignalRConnection = (hub, token) =>
+    new HubConnectionBuilder()
+        .withUrl(`${import.meta.env.VITE_API_URL}/${hub}`, {accessTokenFactory: () => token})
+        .configureLogging(LogLevel.Warning)
+        .withAutomaticReconnect({
+            nextRetryDelayInMilliseconds: ({previousRetryCount}) => Math.min(1000 * 2 ** previousRetryCount, 10000)
         })
-        .configureLogging(LogLevel.Information)
-        .withAutomaticReconnect()
         .build();
-
-    return connection;
-};
-
-
 
 export default createSignalRConnection;

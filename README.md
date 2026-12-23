@@ -41,68 +41,44 @@ WikiGuesser challenges players to guess the location of cities based on their Wi
 ### Authentication
 - `POST /api/auth/register` - Register a new user
 - `POST /api/auth/login` - Authenticate and receive JWT token
+- `POST /api/auth/guest` - Play online under a nickname, without an account
 
 ### Lobby Management
 - `GET /api/lobby` - Get list of active lobbies
-- `GET /api/lobby/{id}` - Get a specific lobby
 - `GET /api/lobby/{lobbyId}/gamestate` - Get current game state for a lobby
 
 ### Wikipedia Data
-- `GET /api/wikipedia/cities` - Get random city name
-- `GET /api/wikipedia/citydesc/{city}` - Get description of a city
+- `GET /api/wikipedia/randomArticle` - Get an article with its location and weather
+- `GET /api/wikipedia/daily` - Get the city of the day
+- `GET /api/wikipedia/daily/{city}/hint/{hintLevel}` - Get a daily challenge hint (1-5)
 - `GET /api/wikipedia/location/{city}` - Get coordinates for a city
-- `GET /api/wikipedia/citydesc/{city}/weather` - Get current weather for a city
 
-## SignalR Hub Methods
+## SignalR (`/lobbyHub`)
 
-### Lobby Operations
-- `CreateLobby(string lobbyName)` - Create a new game lobby
-- `JoinLobby(Guid lobbyId)` - Join an existing lobby
-- `LeaveLobby(Guid lobbyId)` - Leave a lobby
-- `SetReady(Guid lobbyId, bool ready)` - Set player ready status
-- `StartGame(Guid lobbyId)` - Start the game (lobby owner only)
+### Methods
+- `CreateLobby(string lobbyName)`, `JoinLobby(Guid lobbyId)`, `LeaveLobby(Guid lobbyId)`
+- `SetReady(Guid lobbyId, bool ready)`
+- `StartGame(Guid lobbyId)` - Lobby owner only
+- `JoinGame(Guid lobbyId)` - Enter or re-enter a running game, returns its state
+- `SubmitGuess(Guid lobbyId, int round, double? latitude, double? longitude)`
+- `LeaveGame(Guid lobbyId)`
+- `SendLobbyMessage(Guid lobbyId, string message)`
 
-### Game Operations
-- `JoinGame(Guid lobbyId)` - Join a game in progress
-- `SubmitGuess(Guid lobbyId, PlayerScoreDTO playerScore)` - Submit a location guess
-- `NextRound(Guid lobbyId, List<PlayerScoreDTO> playerScores, int roundNumber)` - Progress to next round
-- `EndGame(Guid lobbyId)` - End the game and show final scores
-
-### Chat
-- `SendLobbyMessage(Guid lobbyId, string message)` - Send a message in lobby chat
-
-### Connection Management
-- `KeepAlive()` - Maintain connection with the hub
-
-## SignalR Events
-
-### Lobby Events
-- `LobbyCreated` - When a new lobby is created
-- `UserJoined` - When a user joins a lobby
-- `UserLeft` - When a user leaves a lobby
-- `UserReady` - When a user changes their ready status
-
-### Game Events
-- `GameStarted` - When a game begins
-- `NextRound` - When a new round starts
-- `PlayerSubmitted` - When a player submits a guess
-- `GameEnded` - When a game ends
-- `PlayerReconnected` - When a player reconnects to the game
-
-### Chat Events
-- `ReceiveLobbyMessage` - When a new chat message is received
+### Events
+- `LobbyUpdated` - A lobby was created, changed or closed
+- `GameStarted` - The game in a lobby begins
+- `GameState` - Full game state, sent on every change
+- `ReceiveLobbyMessage` - New chat message
 
 ## Game Flow
 
-1. Players create or join a lobby
-2. Players mark themselves as ready
-3. Lobby owner starts the game when all players are ready
-4. Each round:
-   - Players are shown a Wikipedia article about a city (country name redacted)
-   - Players have 60 seconds to place their guess on the map
-   - After guessing, players see how close they were to the actual location
-   - Scores are calculated based on proximity
-5. After 5 rounds, final scores are displayed and the winner is determined
+1. A player creates a lobby and shares its link; guests can join
+2. Players mark themselves as ready and the owner starts the game
+3. Each round:
+   - Players see a Wikipedia article about a city (country name redacted)
+   - They have 60 seconds to place their guess on the map
+   - The round ends when everyone online has submitted, and the server scores it by distance
+4. After 5 rounds, final scores are displayed
 
 ## Development Setup
 
@@ -123,7 +99,7 @@ dotnet run
 ```bash
 cd wikiguesser.client
 npm install
-npm start
+npm run dev
 ```
 
 ## Future Enhancements

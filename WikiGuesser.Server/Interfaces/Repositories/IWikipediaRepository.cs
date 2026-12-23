@@ -12,4 +12,6 @@ public interface IWikipediaRepository
     Task AddArticleToCacheAsync(CachedArticle article);
     Task<int> CountCachedArticlesAsync();
     Task<List<City>> GetAllCitiesAsync();
+    Task<List<string>> GetRandomCitiesAsync(int count);
+    Task<HashSet<string>> GetCachedArticleNamesAsync();
 }
