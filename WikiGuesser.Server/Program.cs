@@ -102,9 +102,14 @@ builder.Services.AddTransient<IUserService, UserService>();
 builder.Services.AddTransient<IChatService, ChatService>();
 builder.Services.AddTransient<ILobbyRepository, LobbyRepository>();
 builder.Services.AddTransient<ILobbyService, LobbyService>();
-builder.Services.AddHttpClient<IWikipediaService, WikipediaService>();
+builder.Services.AddHttpClient<IWikipediaService, WikipediaService>(client =>
+{
+    // Wikimedia rejects requests without a User-Agent (403)
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("WikiGuesser/1.0 (educational geography game)");
+}).AddHttpMessageHandler<WikimediaRetryHandler>();
+builder.Services.AddTransient<WikimediaRetryHandler>();
+builder.Services.AddHostedService<ArticleCacheWarmupService>();
 builder.Services.AddTransient<IWikipediaRepository, WikipediaRepository>();
-builder.Services.AddTransient<IWikipediaService, WikipediaService>();
 builder.Services.AddSingleton(new UserConnectionService());
 builder.Services.AddSignalR();
 
@@ -116,6 +121,13 @@ Log.Logger = new LoggerConfiguration()
 builder.Host.UseSerilog();*/
 
 var app = builder.Build();
+
+// The repo has no migrations, so create the local database schema from the model
+if (app.Environment.IsDevelopment())
+{
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<WikiGuesserDbContext>().Database.EnsureCreated();
+}
 
 app.UseCors("AllowVercel");
 

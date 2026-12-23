@@ -57,9 +57,9 @@ public class WikipediaRepository : IWikipediaRepository
         await _context.SaveChangesAsync();
     }
     
-    public async Task<bool> IsCacheEmpty()
+    public async Task<int> CountCachedArticlesAsync()
     {
-        return !await _context.CachedArticles.AnyAsync();
+        return await _context.CachedArticles.CountAsync();
     }
     
     public async Task<List<City>> GetAllCitiesAsync()

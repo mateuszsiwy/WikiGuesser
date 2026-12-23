@@ -158,10 +158,13 @@ public class WikipediaService : IWikipediaService
             {
                 var content = await response.Content.ReadAsStringAsync();
                 var json = JObject.Parse(content);
+                if (json["type"]?.ToString() == "disambiguation") return "Strona nie została znaleziona.";
                 return json["extract_html"].ToString();
             }
 
-            return "Strona nie została znaleziona.";
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return "Strona nie została znaleziona.";
+
+            throw new Exception($"Wikipedia request failed. Status code: {response.StatusCode}");
         }
         catch (Exception ex)
         {
@@ -230,7 +233,6 @@ public class WikipediaService : IWikipediaService
                     Timezone = weatherData.Location.LocalTime
                 };
             }
-            await PopulateCacheAsync();
             return await FetchAndCacheArticleSingle();
         }
         catch (Exception ex)
@@ -279,22 +281,22 @@ public class WikipediaService : IWikipediaService
         };
     }
 
-    public async Task PopulateCacheAsync(int count = 500)
+    public async Task PopulateCacheAsync(int count = 500, CancellationToken cancellationToken = default)
     {
-        if (await _wikipediaRepository.IsCacheEmpty())
+        for (var i = await _wikipediaRepository.CountCachedArticlesAsync(); i < count; i++)
         {
-            for (int i = 0; i < count; i++)
+            try
             {
-                try
-                {
-                    await FetchAndCacheArticleSingle();
-                    _logger.LogInformation($"Cached article {i+1}/{count}");
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, $"Failed to cache article {i+1}/{count}");
-                }
+                await FetchAndCacheArticleSingle();
+                _logger.LogInformation($"Cached article {i+1}/{count}");
             }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Failed to cache article {i+1}/{count}");
+            }
+
+            // Stay well below the Wikimedia and GeoNames rate limits
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
         }
     }
     

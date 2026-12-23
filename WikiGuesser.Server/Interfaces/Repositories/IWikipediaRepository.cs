@@ -10,6 +10,6 @@ public interface IWikipediaRepository
     Task<string> GetRandomCityAsync();
     Task<CachedArticle> GetRandomCachedArticleAsync();
     Task AddArticleToCacheAsync(CachedArticle article);
-    Task<bool> IsCacheEmpty();
+    Task<int> CountCachedArticlesAsync();
     Task<List<City>> GetAllCitiesAsync();
 }

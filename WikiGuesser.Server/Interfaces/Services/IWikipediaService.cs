@@ -11,6 +11,7 @@ public interface IWikipediaService
     Task<Location> GetLocation(string city);
     Task<string> GetCityDescription(string city);
     Task<WeatherData> GetWeather(string city);
+    Task PopulateCacheAsync(int count = 500, CancellationToken cancellationToken = default);
     Task<string> GetDailyCity();
     Task<DailyCityData> GetDailyCityData(string city);
 
