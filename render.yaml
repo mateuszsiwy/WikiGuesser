@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: wikiguesser-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    rootDir: WikiGuesser.Server
+    healthCheckPath: /api/diagnostics/test
+    envVars:
+      - key: Jwt__Key
+        generateValue: true
+      - key: ConnectionStrings__DefaultConnection
+        sync: false # Render asks for it when the service is created

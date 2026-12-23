@@ -4,6 +4,7 @@ import {hubMessage} from '../services/api';
 import {useSession} from '../session';
 import ChatPanel from './ChatPanel';
 import GuestForm from './GuestForm';
+import Loading from './Loading';
 import Page from './Page';
 
 function LobbyRoom() {
@@ -59,7 +60,7 @@ function LobbyRoom() {
             </Page>
         );
     }
-    if (!lobby) return <Page className="centered"><p className="notice">Joining the lobby…</p></Page>;
+    if (!lobby) return <Page className="centered"><Loading>Joining the lobby…</Loading></Page>;
 
     const call = async (method, ...args) => {
         setError('');

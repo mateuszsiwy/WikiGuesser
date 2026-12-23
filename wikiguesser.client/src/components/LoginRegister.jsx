@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {useLocation, useNavigate} from 'react-router-dom';
 import {useSession} from '../session';
+import Loading from './Loading';
 import Page from './Page';
 
 function LoginRegister() {
@@ -53,6 +54,7 @@ function LoginRegister() {
                 )}
                 {error && <p className="error" role="alert">{error}</p>}
                 <button className="btn primary" disabled={busy}>{registering ? 'Create account' : 'Log in'}</button>
+                {busy && <Loading>One moment…</Loading>}
                 <p className="aside">
                     {registering ? 'Already have an account?' : 'New here?'}{' '}
                     <button type="button" className="link" onClick={() => {

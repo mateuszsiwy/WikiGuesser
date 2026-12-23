@@ -1,6 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
 using WikiGuesser.Server.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -23,7 +25,9 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHttpClient();
 builder.Services.AddDbContext<WikiGuesserDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"),
+        // A free Azure SQL database pauses when idle and refuses connections while it wakes up
+        sql => sql.EnableRetryOnFailure(10, TimeSpan.FromSeconds(15), null)));
 
 builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
         options.User.AllowedUserNameCharacters += " ąćęłńóśźżĄĆĘŁŃÓŚŹŻ")
@@ -59,7 +63,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-var jwtKey = builder.Configuration["Jwt:Key"];
+var jwtKey = builder.Configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key is not configured");
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -124,11 +128,20 @@ builder.Host.UseSerilog();*/
 
 var app = builder.Build();
 
-// The repo has no migrations, so create the local database schema from the model
-if (app.Environment.IsDevelopment())
+// The repo has no migrations, so create the schema from the model
+using (var scope = app.Services.CreateScope())
 {
-    using var scope = app.Services.CreateScope();
-    scope.ServiceProvider.GetRequiredService<WikiGuesserDbContext>().Database.EnsureCreated();
+    var database = scope.ServiceProvider.GetRequiredService<WikiGuesserDbContext>().Database;
+    if (app.Environment.IsDevelopment())
+    {
+        database.EnsureCreated();
+    }
+    else
+    {
+        // Never creates the database itself: on Azure that could be a paid one
+        var creator = database.GetService<IRelationalDatabaseCreator>();
+        if (!creator.HasTables()) creator.CreateTables();
+    }
 }
 
 app.UseCors("AllowVercel");

@@ -5,6 +5,7 @@ import {distanceKm, formatDistance, formatNumber, toLatLng} from '../utils/geo';
 import {redact} from './Article';
 import GameLayout, {Stat} from './GameLayout';
 import GuessMap from './GuessMap';
+import Loading from './Loading';
 
 const MAX_GUESSES = 7;
 const HINTS = 5;
@@ -113,7 +114,8 @@ function DailyChallenge() {
                     {answer && <p>{won
                         ? `You found ${city}, ${target.countryName} in ${guesses.length} ${guesses.length === 1 ? 'guess' : 'guesses'}.`
                         : `${city}, ${target.countryName} got away this time.`} A new city appears at midnight UTC.</p>}
-                    {guesses.length === 0 && <p>You know nothing yet. Make a first guess to unlock a hint.</p>}
+                    {!target && <Loading>Loading today’s city…</Loading>}
+                    {target && guesses.length === 0 && <p>You know nothing yet. Make a first guess to unlock a hint.</p>}
                     {[...hints].reverse().map(hint => <section className="hint" key={hint.type}><Hint {...hint}/></section>)}
                     {hints.length < wantedHints && (hintError
                         ? <p className="error">{hintError} <button className="link" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>

@@ -6,6 +6,7 @@ import useSecondsLeft from '../utils/useSecondsLeft';
 import Article from './Article';
 import GameLayout, {formatTime, Stat} from './GameLayout';
 import GuessMap from './GuessMap';
+import Loading from './Loading';
 import Page from './Page';
 
 const ROUNDS = 5;
@@ -125,7 +126,7 @@ function SoloGame() {
             side={
                 phase === 'error' ? <div className="notice"><p>{error}</p><button className="btn primary" onClick={load}>Try again</button></div>
                     : article ? <Article title={article.articleName} summary={article.summary} weather={article.weather} localTime={article.timezone}/>
-                        : <p className="notice">Opening an article…</p>
+                        : <Loading>Opening an article…</Loading>
             }
             map={<GuessMap guess={guess} onPick={phase === 'playing' ? setGuess : undefined}
                            answer={answer} answerLabel={answer && `${article.articleName}, ${answer.countryName}`}/>}

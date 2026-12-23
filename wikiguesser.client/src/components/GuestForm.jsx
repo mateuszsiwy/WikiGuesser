@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
 import {useSession} from '../session';
+import Loading from './Loading';
 
 function GuestForm() {
     const {playAsGuest} = useSession();
@@ -32,6 +33,7 @@ function GuestForm() {
             </label>
             {error && <p className="error" role="alert">{error}</p>}
             <button className="btn primary" disabled={busy}>Play as guest</button>
+            {busy && <Loading>Joining…</Loading>}
             <p className="aside">Have an account? <Link to="/login" state={{from: pathname}}>Log in</Link></p>
         </form>
     );

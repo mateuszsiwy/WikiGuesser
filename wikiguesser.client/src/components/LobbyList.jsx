@@ -3,6 +3,7 @@ import {useNavigate} from 'react-router-dom';
 import {api, hubMessage} from '../services/api';
 import {useSession} from '../session';
 import GuestForm from './GuestForm';
+import Loading from './Loading';
 import Page from './Page';
 
 const isOpen = (lobby) => lobby.isActive && lobby.gameState === 'WaitingForPlayers';
@@ -51,7 +52,7 @@ function LobbyList() {
             {error && <p className="card error" role="alert">{error}</p>}
             <section className="card">
                 <h2>Open lobbies</h2>
-                {!lobbies ? <p>Connecting…</p> : lobbies.length === 0 ? (
+                {!lobbies ? <Loading>Connecting…</Loading> : lobbies.length === 0 ? (
                     <p>No open lobbies right now. Create one and send the link to your friends.</p>
                 ) : (
                     <ul className="list">
