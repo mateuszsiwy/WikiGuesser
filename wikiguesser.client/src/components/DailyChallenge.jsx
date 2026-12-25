@@ -44,6 +44,43 @@ function Hint({type, content}) {
 
 const escapeHtml = (text) => text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 
+const square = (km) => km < WIN_KM ? '🟩' : km < 500 ? '🟨' : km < 2500 ? '🟧' : '🟥';
+
+// Shows how close the guesses were, but not where they were or which city it is
+function resultText({day, guesses}, won) {
+    const [, month, date] = day.split('-');
+    return [
+        `WikiGuesser ${date}.${month} – ${won ? guesses.length : 'X'}/${MAX_GUESSES}`,
+        ...guesses.map(g => `${square(g.distance)} ${formatDistance(g.distance)}`),
+        `${window.location.origin}/daily`
+    ].join('\n');
+}
+
+function ShareButton({text}) {
+    const [label, setLabel] = useState('Share result');
+
+    const share = async () => {
+        // Phones get the system share sheet, computers a copy to paste
+        if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+            try {
+                await navigator.share({text});
+                return;
+            } catch (err) {
+                if (err.name === 'AbortError') return; // closed by the player
+            }
+        }
+        try {
+            await navigator.clipboard.writeText(text);
+            setLabel('Result copied');
+        } catch {
+            setLabel('Could not copy');
+        }
+        setTimeout(() => setLabel('Share result'), 2000);
+    };
+
+    return <button className="btn primary" onClick={share}><span aria-live="polite">{label}</span></button>;
+}
+
 function DailyChallenge() {
     const [game, setGame] = useState(restore);
     const [target, setTarget] = useState(null);
@@ -131,7 +168,10 @@ function DailyChallenge() {
                            answer={answer} answerLabel={answer && city}/>}
             actions={over ? <>
                 <p>{won ? 'Well done.' : 'Out of guesses.'} Come back tomorrow.</p>
-                <Link className="btn primary" to="/play">Quick play</Link>
+                <div className="buttons">
+                    <Link className="btn" to="/play">Quick play</Link>
+                    <ShareButton text={resultText(game, won)}/>
+                </div>
             </> : <>
                 <p>{pin ? 'Click elsewhere to move your pin.'
                     : lastGuess ? <>Your last guess was <strong>{formatDistance(lastGuess.distance)}</strong> off.</>

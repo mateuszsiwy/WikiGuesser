@@ -230,6 +230,8 @@ dialog::backdrop { background: rgba(5, 15, 10, .75); }
     .stats { gap: 16px; }
     .stat strong { font-size: 1.05rem; }
     .actions { min-height: 48px; padding-top: 0; font-size: .95rem; }
+    .actions:has(> .buttons) { flex-direction: column; align-items: stretch; gap: 8px; }
+    .actions .buttons .btn { flex: 1; }
     .article { font-size: 1rem; }
     .article h1 { font-size: 1.5rem; margin-bottom: 10px; }
 }
