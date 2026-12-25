@@ -11,13 +11,13 @@ function LandingPage() {
                 Drop a pin where you think it is.
             </p>
             <div className="modes">
-                <Link to="/play" className="card mode main-mode">
-                    <h2>Quick play</h2>
-                    <p>Five cities, 60 seconds each. No account needed.</p>
-                </Link>
-                <Link to="/daily" className="card mode">
+                <Link to="/daily" className="card mode main-mode">
                     <h2>Daily challenge</h2>
                     <p>One mystery city a day, seven guesses.</p>
+                </Link>
+                <Link to="/play" className="card mode">
+                    <h2>Quick play</h2>
+                    <p>Five cities, 60 seconds each. No account needed.</p>
                 </Link>
                 <Link to="/lobby" className="card mode">
                     <h2>Play with friends</h2>
