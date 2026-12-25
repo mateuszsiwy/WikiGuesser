@@ -110,6 +110,10 @@ input::placeholder { color: #6d7a73; }
 .page main > .notice { color: var(--paper); font-size: 1.1rem; }
 
 /* Home */
+.page:has(> .landing) {
+    --meadow: url('./assets/meadow.webp');
+    background: linear-gradient(rgba(13, 34, 25, .68), rgba(13, 34, 25, .5) 60%, rgba(13, 34, 25, .65)), var(--meadow) center / cover fixed;
+}
 .page main.landing { display: flex; flex-direction: column; justify-content: center; gap: 24px; }
 .landing h1 { font-size: clamp(2.5rem, 7vw, 4.75rem); color: var(--paper); }
 .landing h1 .redacted { color: var(--sand); }
@@ -232,4 +236,5 @@ dialog::backdrop { background: rgba(5, 15, 10, .75); }
 
 @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }
+    .page:has(> .landing) { --meadow: url('./assets/meadow-still.webp'); }
 }
